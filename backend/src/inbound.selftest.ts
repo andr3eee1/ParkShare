@@ -15,7 +15,9 @@ async function run() {
   const mock = express();
   mock.use(express.json());
   mock.get('/emails/receiving/:id', (req, res) =>
-    res.json({
+    req.params.id === 'em_restricted'
+      ? res.status(401).json({ statusCode: 401, name: 'restricted_api_key', message: 'This API key is restricted to only send emails' })
+      : res.json({
       object: 'email',
       id: req.params.id,
       from: 'Ion Pop <ion@example.com>',
@@ -102,6 +104,11 @@ async function run() {
     assert(fwd.subject === 'Nu pot rezerva', 'original subject kept');
     assert(fwd.html.includes('screenshot.png') && fwd.html.includes('am o problemă'), 'body and attachment names included');
     assert(sent[0].idempotencyKey === 'inbound-forward-em_123', 'idempotency key prevents double forwards on retries');
+
+    r = await post(received('ion@example.com', 'em_restricted'));
+    const failure: any = await r.json();
+    assert(r.status === 500 && sent.length === 1, 'a fetch failure returns 500 so Resend retries');
+    assert(failure.stage === 'fetch' && /restricted/.test(failure.detail) && /Full access/.test(failure.hint), 'the error names the stage, the Resend reason and the fix');
 
     console.log('✅ Inbound email selftest passed');
   } finally {

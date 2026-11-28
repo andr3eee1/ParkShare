@@ -25,6 +25,7 @@ const bareAddress = (value: string): string => (/<([^>]+)>/.exec(value)?.[1] || 
 const OWN_DOMAIN = (process.env.INBOUND_DOMAIN || 'park-share.ro').toLowerCase();
 
 router.post('/resend', express.raw({ type: '*/*', limit: '1mb' }), async (req, res): Promise<any> => {
+  // Reading received emails needs a "Full access" key; a "Sending access" key is refused.
   const apiKey = process.env.RESEND_API_KEY;
   const webhookSecret = process.env.RESEND_WEBHOOK_SECRET;
   const forwardTo = process.env.SUPPORT_FORWARD_TO?.trim();
@@ -63,9 +64,13 @@ router.post('/resend', express.raw({ type: '*/*', limit: '1mb' }), async (req, r
     return res.json({ ignored: 'own address' });
   }
 
+  let stage: 'fetch' | 'send' = 'fetch';
   try {
     const { data: email, error } = await resend.emails.receiving.get(data.email_id);
-    if (error || !email) throw new Error(error?.message || 'Received email not found');
+    if (error || !email) {
+      throw new Error(error ? `${error.name}: ${error.message}` : 'Received email not found');
+    }
+    stage = 'send';
 
     const replyTo = email.reply_to?.[0] || email.from;
     const recipients = (email.received_for?.length ? email.received_for : email.to).join(', ');
@@ -98,14 +103,21 @@ router.post('/resend', express.raw({ type: '*/*', limit: '1mb' }), async (req, r
       // Resend retries webhooks: forward each received email only once.
       { idempotencyKey: `inbound-forward-${data.email_id}` }
     );
-    if (sendError) throw new Error(sendError.message);
+    if (sendError) throw new Error(`${sendError.name}: ${sendError.message}`);
 
     console.log(`[Inbound] Forwarded email ${data.email_id} from ${sender}`);
     res.json({ forwarded: true });
   } catch (err: any) {
-    console.error('[Inbound] Forward failed:', err?.message || err);
-    // 500 makes Resend retry later.
-    res.status(500).json({ error: 'Forward failed' });
+    const detail = String(err?.message || err);
+    const hint =
+      stage === 'fetch' && /restricted|permission|unauthori[sz]ed|forbidden|401|403/i.test(detail)
+        ? 'The Resend API key cannot read received emails. Use a "Full access" key as RESEND_API_KEY.'
+        : stage === 'send' && /domain|verify|from/i.test(detail)
+          ? 'The FROM_EMAIL domain must be verified in Resend for sending.'
+          : undefined;
+    console.error(`[Inbound] Forward failed while trying to ${stage === 'fetch' ? 'fetch the received email' : 'send the forward'}: ${detail}`);
+    // 500 makes Resend retry later. The reason is shown in Resend > Webhooks > the event's response.
+    res.status(500).json({ error: 'Forward failed', stage, detail, ...(hint && { hint }) });
   }
 });
 
