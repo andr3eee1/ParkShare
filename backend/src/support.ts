@@ -60,7 +60,9 @@ router.post(
     }
 
     const { name, email, topic, message } = parsed.data;
-    const { email: supportInbox } = getSupportChannels();
+    // Deliver straight to the team inbox when inbound forwarding is configured: mail from
+    // our own domain to support@ is not forwarded by the inbound webhook (loop protection).
+    const supportInbox = process.env.SUPPORT_FORWARD_TO?.trim() || getSupportChannels().email;
     const topicLabel = TOPICS[topic];
 
     try {

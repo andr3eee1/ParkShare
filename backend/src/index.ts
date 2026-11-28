@@ -14,6 +14,7 @@ import { globalLimiter, trustProxySetting } from './rateLimit';
 
 import vehiclesRouter from './vehicles';
 import supportRouter from './support';
+import inboundRouter from './inbound';
 
 dotenv.config();
 
@@ -24,6 +25,8 @@ const port = process.env.PORT || 8745;
 app.set('trust proxy', trustProxySetting());
 
 app.use(cors());
+// Resend webhooks need the raw body for signature checks: mount before express.json().
+app.use('/webhooks', inboundRouter);
 app.use(express.json());
 // User uploads: serve images only, never as a document that could run script.
 const UPLOAD_IMAGE_EXT = /\.(webp|png|jpe?g)$/i;

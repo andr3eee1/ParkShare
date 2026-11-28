@@ -11,7 +11,8 @@
     "test:email": "ts-node src/test-email.ts",
     "test:auth": "ts-node src/auth-flow.selftest.ts",
     "test:ratelimit": "ts-node src/rateLimit.selftest.ts",
-    "test:avatar": "ts-node src/avatar.selftest.ts"
+    "test:avatar": "ts-node src/avatar.selftest.ts",
+    "test:inbound": "ts-node src/inbound.selftest.ts"
   },
   "keywords": [],
   "author": "",
