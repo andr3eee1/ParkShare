@@ -10,6 +10,7 @@ import adminRouter from './admin';
 import reviewsRouter from './reviews';
 import moderationRouter from './moderation';
 import { prisma } from './prisma';
+import { globalLimiter, trustProxySetting } from './rateLimit';
 
 import vehiclesRouter from './vehicles';
 
@@ -18,10 +19,15 @@ dotenv.config();
 const app = express();
 const port = process.env.PORT || 8745;
 
+// Behind the reverse proxy: trust its X-Forwarded-For so req.ip is the real client IP.
+app.set('trust proxy', trustProxySetting());
+
 app.use(cors());
 app.use(express.json());
 app.use('/uploads', express.static('uploads'));
 app.use('/assets', express.static('assets'));
+
+app.use(globalLimiter);
 
 app.use('/auth', authRouter);
 app.use('/passes', passesRouter);

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import { requireAuth, AuthRequest } from './middleware';
+import { authLimit, authIpLimiter, emailSendLimiter } from './rateLimit';
 import {
   sendWelcomeEmail,
   sendAccountVerificationEmail,
@@ -54,7 +55,7 @@ const RegisterSchema = z.object({
   role: z.enum(['USER', 'PROVIDER']).optional()
 });
 
-router.post('/register', async (req, res): Promise<any> => {
+router.post('/register', authIpLimiter('register'), async (req, res): Promise<any> => {
   try {
     const data = RegisterSchema.parse(req.body);
     
@@ -117,7 +118,7 @@ const VerifyEmailSchema = z.object({
   code: z.string().length(6),
 });
 
-router.post('/verify-email', async (req, res): Promise<any> => {
+router.post('/verify-email', ...authLimit('verify-email'), async (req, res): Promise<any> => {
   try {
     const { email, code } = VerifyEmailSchema.parse(req.body);
 
@@ -171,7 +172,7 @@ const ResendVerificationSchema = z.object({
   email: z.string().email(),
 });
 
-router.post('/resend-verification', async (req, res): Promise<any> => {
+router.post('/resend-verification', ...authLimit('resend-verification'), emailSendLimiter('resend-verification'), async (req, res): Promise<any> => {
   try {
     const { email } = ResendVerificationSchema.parse(req.body);
 
@@ -216,7 +217,7 @@ const LoginSchema = z.object({
   password: z.string(),
 });
 
-router.post('/login', async (req, res): Promise<any> => {
+router.post('/login', ...authLimit('login'), async (req, res): Promise<any> => {
   try {
     const data = LoginSchema.parse(req.body);
     
@@ -278,7 +279,7 @@ const Login2FASchema = z.object({
   code: z.string().length(6),
 });
 
-router.post('/login-2fa', async (req, res): Promise<any> => {
+router.post('/login-2fa', ...authLimit('login-2fa'), async (req, res): Promise<any> => {
   try {
     const { email, code } = Login2FASchema.parse(req.body);
 
@@ -323,7 +324,7 @@ const ForgotPasswordSchema = z.object({
   email: z.string().email(),
 });
 
-router.post('/forgot-password', async (req, res): Promise<any> => {
+router.post('/forgot-password', ...authLimit('forgot-password'), emailSendLimiter('forgot-password'), async (req, res): Promise<any> => {
   try {
     const { email } = ForgotPasswordSchema.parse(req.body);
 
@@ -363,7 +364,7 @@ const ResetPasswordSchema = z.object({
   newPassword: z.string().min(6),
 });
 
-router.post('/reset-password', async (req, res): Promise<any> => {
+router.post('/reset-password', ...authLimit('reset-password'), async (req, res): Promise<any> => {
   try {
     const { email, code, newPassword } = ResetPasswordSchema.parse(req.body);
 
@@ -408,7 +409,7 @@ const ChangePasswordSchema = z.object({
   newPassword: z.string().min(6, 'New password must be at least 6 characters'),
 });
 
-router.post('/change-password', requireAuth, async (req: AuthRequest, res: any): Promise<any> => {
+router.post('/change-password', requireAuth, authIpLimiter('change-password'), async (req: AuthRequest, res: any): Promise<any> => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -449,7 +450,7 @@ router.post('/change-password', requireAuth, async (req: AuthRequest, res: any):
 // ==========================================
 // 2FA PROFILE SETTINGS (Enable / Disable)
 // ==========================================
-router.post('/2fa/request-enable', requireAuth, async (req: AuthRequest, res: any): Promise<any> => {
+router.post('/2fa/request-enable', requireAuth, emailSendLimiter('2fa-request-enable'), async (req: AuthRequest, res: any): Promise<any> => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -486,7 +487,7 @@ const Confirm2FASchema = z.object({
   code: z.string().length(6),
 });
 
-router.post('/2fa/confirm-enable', requireAuth, async (req: AuthRequest, res: any): Promise<any> => {
+router.post('/2fa/confirm-enable', requireAuth, authIpLimiter('2fa-confirm-enable'), async (req: AuthRequest, res: any): Promise<any> => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
@@ -527,7 +528,7 @@ const Disable2FASchema = z.object({
   password: z.string(),
 });
 
-router.post('/2fa/disable', requireAuth, async (req: AuthRequest, res: any): Promise<any> => {
+router.post('/2fa/disable', requireAuth, authIpLimiter('2fa-disable'), async (req: AuthRequest, res: any): Promise<any> => {
   try {
     const userId = req.user?.userId;
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
