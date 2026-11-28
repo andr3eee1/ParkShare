@@ -4,9 +4,16 @@ import jwt from 'jsonwebtoken';
 import { prisma } from './prisma';
 import { z } from 'zod';
 import multer from 'multer';
-import path from 'path';
 import { requireAuth, AuthRequest } from './middleware';
 import { authLimit, authIpLimiter, emailSendLimiter } from './rateLimit';
+import {
+  ALLOWED_AVATAR_MIME,
+  InvalidImageError,
+  MAX_AVATAR_BYTES,
+  deleteAvatar,
+  processAvatar,
+  storeAvatar,
+} from './avatarStorage';
 import {
   sendWelcomeEmail,
   sendAccountVerificationEmail,
@@ -51,7 +58,6 @@ const RegisterSchema = z.object({
   password: z.string().min(6),
   firstName: z.string().min(2),
   lastName: z.string().min(2),
-  avatarUrl: z.string().url().optional(),
   role: z.enum(['USER', 'PROVIDER']).optional()
 });
 
@@ -76,7 +82,6 @@ router.post('/register', authIpLimiter('register'), async (req, res): Promise<an
         passwordHash,
         firstName: data.firstName,
         lastName: data.lastName,
-        avatarUrl: data.avatarUrl,
         role: data.role || 'USER',
         emailVerified: false,
         verificationCode,
@@ -570,7 +575,9 @@ router.post('/2fa/disable', requireAuth, authIpLimiter('2fa-disable'), async (re
 const UpdateProfileSchema = z.object({
   firstName: z.string().min(2).optional(),
   lastName: z.string().min(2).optional(),
-  avatarUrl: z.union([z.string().url(), z.string().startsWith('/'), z.literal('')]).optional(),
+  // The avatar is set only through /upload-avatar. Here it can only be removed
+  // ('' or null). Other values are ignored so older app versions keep working.
+  avatarUrl: z.string().nullable().optional(),
 });
 
 router.put('/profile', requireAuth, async (req: AuthRequest, res: any): Promise<any> => {
@@ -579,15 +586,22 @@ router.put('/profile', requireAuth, async (req: AuthRequest, res: any): Promise<
     if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
     const data = UpdateProfileSchema.parse(req.body);
+    const removeAvatar = data.avatarUrl === '' || data.avatarUrl === null;
+
+    const currentUser = removeAvatar ? await prisma.user.findUnique({ where: { id: userId } }) : null;
 
     const updatedUser = await prisma.user.update({
       where: { id: userId },
       data: {
         ...(data.firstName && { firstName: data.firstName }),
         ...(data.lastName && { lastName: data.lastName }),
-        ...(data.avatarUrl !== undefined && { avatarUrl: data.avatarUrl === '' ? null : data.avatarUrl }),
+        ...(removeAvatar && { avatarUrl: null }),
       }
     });
+
+    if (removeAvatar && currentUser?.avatarUrl) {
+      await deleteAvatar(currentUser.avatarUrl, userId);
+    }
 
     res.json({
       message: 'Profile updated successfully',
@@ -602,28 +616,58 @@ router.put('/profile', requireAuth, async (req: AuthRequest, res: any): Promise<
   }
 });
 
-const storage = multer.diskStorage({
-  destination: 'uploads/',
-  filename: (req, file, cb) => {
-    cb(null, `${(req as AuthRequest).user?.userId}-${Date.now()}${path.extname(file.originalname)}`);
-  }
-});
-const upload = multer({ storage });
-
-router.post('/upload-avatar', requireAuth, upload.single('avatar'), async (req: AuthRequest, res: any): Promise<any> => {
-  try {
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    
-    const host = req.get('host');
-    let baseUrl = process.env.API_PUBLIC_URL;
-    if (!baseUrl) {
-      const protocol = req.headers['x-forwarded-proto'] as string || req.protocol;
-      baseUrl = `${protocol}://${host}`;
+// Avatar uploads are kept in memory (max 5 MB), validated and re-encoded by
+// avatarStorage before anything is written; see avatarStorage.ts.
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_AVATAR_BYTES, files: 1, fields: 5, parts: 6 },
+  fileFilter: (_req, file, cb) => {
+    if (!ALLOWED_AVATAR_MIME.has(file.mimetype)) {
+      return cb(new InvalidImageError('Only JPEG, PNG and WebP images are allowed.'));
     }
-    const url = `/uploads/${req.file.filename}`;
-    
-    res.json({ url });
+    cb(null, true);
+  },
+});
+
+const avatarUpload = (req: AuthRequest, res: any, next: any) => {
+  upload.single('avatar')(req, res, (err: any) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'Image is too large. The maximum size is 5 MB.' });
+      }
+      return res.status(400).json({ error: 'Invalid upload. Send a single image in the "avatar" field.' });
+    }
+    if (err instanceof InvalidImageError) return res.status(400).json({ error: err.message });
+    next(err);
+  });
+};
+
+router.post('/upload-avatar', requireAuth, authIpLimiter('upload-avatar'), avatarUpload, async (req: AuthRequest, res: any): Promise<any> => {
+  try {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
+    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
+
+    // Validate (magic bytes) and re-encode before touching the database.
+    const webp = await processAvatar(req.file.buffer);
+
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const url = await storeAvatar(webp);
+
+    const updatedUser = await prisma.user.update({
+      where: { id: userId },
+      data: { avatarUrl: url },
+    });
+
+    // Remove the previous avatar only after the new one is saved.
+    await deleteAvatar(user.avatarUrl, userId);
+
+    res.json({ url, user: toPublicUser(updatedUser) });
   } catch (error) {
+    if (error instanceof InvalidImageError) return res.status(400).json({ error: error.message });
     console.error('Upload error:', error);
     res.status(500).json({ error: 'Internal server error during upload' });
   }

@@ -31,18 +31,20 @@ export const PersonalInformationScreen = () => {
     });
 
     if (!result.canceled) {
-      await uploadImage(result.assets[0].uri);
+      await uploadImage(result.assets[0]);
     }
   };
 
-  const uploadImage = async (uri: string) => {
+  const uploadImage = async (asset: ImagePicker.ImagePickerAsset) => {
     setUploadingAvatar(true);
     setError('');
 
     try {
-      const filename = uri.split('/').pop() || 'avatar.jpg';
-      const match = /\.(\w+)$/.exec(filename);
-      const type = match ? `image/${match[1]}` : `image`;
+      const uri = asset.uri;
+      const filename = asset.fileName || uri.split('/').pop() || 'avatar.jpg';
+      const ext = /\.(\w+)$/.exec(filename)?.[1]?.toLowerCase();
+      // The server accepts JPEG, PNG and WebP and re-encodes the image itself.
+      const type = asset.mimeType || (ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg');
 
       const formData = new FormData();
       if (Platform.OS === 'web') {
@@ -59,12 +61,9 @@ export const PersonalInformationScreen = () => {
         },
       });
 
-      const uploadedUrl = res.data.url?.startsWith('http') ? res.data.url : getApiUrl(res.data.url);
-      setAvatarUrl(uploadedUrl);
-
-      // Auto-save the new avatar URL to the profile
-      const profileRes = await apiClient.put('/auth/profile', { firstName, lastName, avatarUrl: res.data.url });
-      await updateUser(profileRes.data.user);
+      // The server saves the new avatar on the profile and removes the old one.
+      setAvatarUrl(res.data.url);
+      await updateUser(res.data.user);
       setSuccess(true);
       setTimeout(() => setSuccess(false), 3000);
     } catch (err: any) {
@@ -85,7 +84,7 @@ export const PersonalInformationScreen = () => {
     setSuccess(false);
 
     try {
-      const res = await apiClient.put('/auth/profile', { firstName, lastName, avatarUrl });
+      const res = await apiClient.put('/auth/profile', { firstName, lastName });
       await updateUser(res.data.user);
       setSuccess(true);
 

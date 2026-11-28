@@ -10,7 +10,8 @@
     "test:standing": "ts-node src/standing.selftest.ts",
     "test:email": "ts-node src/test-email.ts",
     "test:auth": "ts-node src/auth-flow.selftest.ts",
-    "test:ratelimit": "ts-node src/rateLimit.selftest.ts"
+    "test:ratelimit": "ts-node src/rateLimit.selftest.ts",
+    "test:avatar": "ts-node src/avatar.selftest.ts"
   },
   "keywords": [],
   "author": "",
@@ -25,6 +26,7 @@
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.4.0",
     "resend": "^6.34.1",
+    "sharp": "^0.35.5",
     "zod": "^3.24.1"
   },
   "devDependencies": {

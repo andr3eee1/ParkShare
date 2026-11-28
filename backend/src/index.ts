@@ -24,7 +24,22 @@ app.set('trust proxy', trustProxySetting());
 
 app.use(cors());
 app.use(express.json());
-app.use('/uploads', express.static('uploads'));
+// User uploads: serve images only, never as a document that could run script.
+const UPLOAD_IMAGE_EXT = /\.(webp|png|jpe?g)$/i;
+app.use('/uploads', (req, res, next) => {
+  if (!UPLOAD_IMAGE_EXT.test(req.path)) return res.status(404).end();
+  next();
+}, express.static('uploads', {
+  dotfiles: 'deny',
+  index: false,
+  redirect: false,
+  setHeaders: (res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  },
+}));
 app.use('/assets', express.static('assets'));
 
 app.use(globalLimiter);
