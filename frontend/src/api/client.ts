@@ -1,6 +1,7 @@
 import axios from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL, getApiUrl } from './config';
+import { getToken, clearToken } from './tokenStorage';
 
 export class ApiRequestError extends Error {
   constructor(
@@ -59,7 +60,7 @@ export const onUnauthorized = (listener: UnauthorizedListener) => {
 
 export const triggerUnauthorized = async () => {
   try {
-    await AsyncStorage.removeItem('userToken');
+    await clearToken();
     await AsyncStorage.removeItem('userData');
   } catch {}
   unauthorizedListeners.forEach((listener) => {
@@ -80,7 +81,7 @@ export const apiClient = axios.create({
 
 apiClient.interceptors.request.use(async (config) => {
   try {
-    const token = await AsyncStorage.getItem('userToken');
+    const token = await getToken();
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }

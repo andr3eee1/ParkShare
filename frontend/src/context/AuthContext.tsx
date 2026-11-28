@@ -2,6 +2,7 @@ import React, { createContext, useState, useEffect, ReactNode, useMemo } from 'r
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../api/config';
 import { onUnauthorized } from '../api/client';
+import { getToken, setToken as storeToken, clearToken } from '../api/tokenStorage';
 
 type User = {
   id: string;
@@ -59,8 +60,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     const bootstrapAsync = async () => {
       try {
-        const storedToken = await AsyncStorage.getItem('userToken');
+        // Also migrates a token left in plain AsyncStorage by older app versions.
+        const storedToken = await getToken();
         const storedUser = await AsyncStorage.getItem('userData');
+        if (storedToken && !storedUser) {
+          // e.g. iOS keeps Keychain entries after the app is uninstalled: a fresh
+          // install must not silently reuse the previous session's token.
+          await clearToken();
+        }
         if (storedToken && storedUser) {
           try {
             const parsedUser = JSON.parse(storedUser);
@@ -88,7 +95,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 } else if (response.status === 401 || response.status === 403 || response.status === 404) {
                   // Session is expired or invalid on the server! Invalidate immediately
                   console.warn('[AuthContext] Stored token is invalid or expired. Clearing session.');
-                  await AsyncStorage.removeItem('userToken');
+                  await clearToken();
                   await AsyncStorage.removeItem('userData');
                   setUser(null);
                   setToken(null);
@@ -106,7 +113,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             }
           } catch (parseError) {
             // Corrupted data, clear it
-            await AsyncStorage.removeItem('userToken');
+            await clearToken();
             await AsyncStorage.removeItem('userData');
             setUser(null);
             setToken(null);
@@ -124,7 +131,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const login = async (userData: User, tokenData: string) => {
     setUser(userData);
     setToken(tokenData);
-    await AsyncStorage.setItem('userToken', tokenData);
+    await storeToken(tokenData);
     await AsyncStorage.setItem('userData', JSON.stringify(userData));
   };
 
@@ -136,7 +143,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const logout = async () => {
     setUser(null);
     setToken(null);
-    await AsyncStorage.removeItem('userToken');
+    await clearToken();
     await AsyncStorage.removeItem('userData');
   };
 
