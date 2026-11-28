@@ -2,6 +2,7 @@ import { Resend } from 'resend';
 import fs from 'fs';
 import path from 'path';
 import { prisma } from './prisma';
+import { getSupportChannels } from './supportConfig';
 
 const apiKey = process.env.RESEND_API_KEY;
 
@@ -20,6 +21,8 @@ export interface SendEmailOptions {
   attachments?: any[];
   sender?: string;
   userId?: string;
+  /** Address that replies go to (e.g. the user who filled in the support form). */
+  replyTo?: string;
 }
 
 /**
@@ -56,6 +59,7 @@ export async function sendEmail(options: SendEmailOptions) {
         html: options.html,
         text: options.text,
         attachments: options.attachments,
+        ...(options.replyTo && { replyTo: options.replyTo }),
       });
 
       if (response.error) {
@@ -215,7 +219,7 @@ function renderEmailLayout(params: {
                     </p>
                     <p style="margin: 0 0 6px 0;">
                       <a href="${APP_URL}" style="color: #009967; text-decoration: none; font-weight: 600;">park-share.ro</a> &bull;
-                      <a href="mailto:support@park-share.ro" style="color: #009967; text-decoration: none; font-weight: 600;">support@park-share.ro</a>
+                      <a href="mailto:${getSupportChannels().email}" style="color: #009967; text-decoration: none; font-weight: 600;">${getSupportChannels().email}</a>
                     </p>
                     <p style="margin: 0; font-size: 11px; color: #94A3B8;">
                       Sent from custom domain park-share.ro via Resend

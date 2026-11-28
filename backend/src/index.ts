@@ -13,6 +13,7 @@ import { prisma } from './prisma';
 import { globalLimiter, trustProxySetting } from './rateLimit';
 
 import vehiclesRouter from './vehicles';
+import supportRouter from './support';
 
 dotenv.config();
 
@@ -53,6 +54,7 @@ app.use('/vehicles', vehiclesRouter);
 app.use('/admin', adminRouter);
 app.use('/reviews', reviewsRouter);
 app.use('/moderation', moderationRouter);
+app.use('/support', supportRouter);
 
 app.get('/health', async (req, res) => {
   try {
