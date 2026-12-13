@@ -6,7 +6,7 @@ Closes #
 <!-- New endpoints, env vars, schema/migration steps, app config, store-facing changes. -->
 
 ## Checks
-- [ ] Only touches what the issue needs
+- [ ] Linked to an assigned issue (`Closes #` above) and only touches what that issue needs
 - [ ] No API/schema change, or an `api-change` issue is open and linked
 - [ ] `npx tsc --noEmit` passes in `backend/` and `frontend/`, relevant `npm run test:*` pass
 - [ ] No secrets, `.env`, uploads or build output committed
