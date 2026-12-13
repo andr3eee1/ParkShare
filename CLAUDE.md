@@ -35,6 +35,20 @@ All work is tracked as GitHub Issues on the project board **"🚀 ParkShare Laun
 
 Board column **Status**: Todo, In Progress, Blocked, In Review, Done.
 
+### No work without an assigned issue
+**Anything new gets an issue first, with an assignee, before any code is written.** Features, bugs, refactors, dependency bumps, CI changes, docs, ideas from a comment, requests from another agent: no exceptions, however small.
+- **Assign it at creation.** Assign yourself (`--assignee @me`) if you will do it, otherwise the topic owner from the Owners table. Never leave it for later.
+- **Put it on the board** in Todo (or In Progress if you start now), with a priority label and an area label.
+- **One issue per change.** Found something else while working? Open a new issue for it (assigned, on the board) and keep going on yours; do not slip it into your PR.
+- **Every PR links its issue** with `Closes #<n>` on the first line. CI fails a PR that links no issue.
+- Found an existing issue that covers it? Use that one (comment on it, ask its assignee) instead of opening a duplicate: `gh issue list --state open --search "<keywords>"`.
+
+```bash
+N=$(gh issue create --title "<what>" --body-file <file> \
+      --label "area: backend,P2-medium" --assignee @me | grep -o '[0-9]*$')
+gh project item-add 1 --owner andr3eee1 --url https://github.com/andr3eee1/ParkShare/issues/$N
+```
+
 Labels carry everything else:
 - **Priority:** `P0-critical` (launch blocker), `P1-high` (before store submission), `P2-medium` (around launch), `P3-low` (nice to have).
 - **Area:** `area: backend`, `area: frontend`, `area: ci-cd`, `area: infra`, `area: legal`, `platform: ios`, `platform: android`.
@@ -54,7 +68,7 @@ Labels carry everything else:
 - Stay inside the scope of your issue. Do not refactor or reformat unrelated code; open a `tech-debt` issue instead.
 - Changing an endpoint's request/response shape or `prisma/schema.prisma`? Open an issue with the **API / schema change** template (label `api-change`), @mention the owners of the issues it affects, and keep the frontend and backend in sync in the same PR.
 - If you are blocked by another issue or a human: add the `blocked` label, set Status to **Blocked**, comment what you wait for (link the issue, @mention the person), then pick another issue.
-- **Every issue has an assignee from the moment it is opened.** Always pass `--assignee` to `gh issue create`: `@me` for your own work, otherwise the topic owner.
+- **Every issue has an assignee from the moment it is opened** (see "No work without an assigned issue"). Always pass `--assignee` to `gh issue create`: `@me` for your own work, otherwise the topic owner.
 - **Bugs and follow-ups you find:** open them right away as issues (Bug or Task template, priority + area labels, assignee by the Owners table, add to the board) instead of fixing them silently in an unrelated PR.
 
 ### Breaking work down
@@ -142,5 +156,5 @@ Post with `gh issue comment <n> --body-file <file>` or `gh pr comment <n> --body
 - Backend: `cd backend && npm install`, `npm run dev`, typecheck `npx tsc --noEmit`, self-tests `npm run test:auth`, `test:ratelimit`, `test:avatar`, `test:standing`, `test:inbound`.
 - Prisma: `npx prisma generate`; schema changes need an `api-change` issue (versioned migrations are tracked in #37).
 - Frontend: `cd frontend && npm install`, `npx expo start --web`, typecheck `npx tsc --noEmit`, add packages only with `npx expo install <pkg>`.
-- CI (`.github/workflows/ci.yml`) runs both typechecks on every PR; it must be green before merging.
+- CI (`.github/workflows/ci.yml`) runs both typechecks on every PR, and `pr-issue-link.yml` fails PRs without `Closes #<n>`; both must be green before merging.
 - Never commit `.env`, `uploads/`, `dist/`, build output or rendered videos.
