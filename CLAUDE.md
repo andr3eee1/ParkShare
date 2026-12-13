@@ -42,12 +42,13 @@ Labels carry everything else:
 - **Workflow:** `blocked` (waiting, see latest comment), `needs-human` (needs a person: accounts, money, legal sign-off, testers, store consoles), `api-change` (changes an endpoint or the Prisma schema that other work depends on).
 
 ### Every time you start work
-0. `gh pr list --author @me --state open` - finish your own open PRs first: rebase on `main` if needed and merge each one only when CI is green **and** its `Review` comment is posted (Finishing step 4). If the review is missing, do it now. Only then pick new work.
-1. `gh issue list --label api-change --state open` - read every open API/schema change first; adapt your work to it.
-2. `gh issue list --state open --search "no:assignee"` - an open issue must never be unassigned. Assign each one to its topic owner from the Owners table (`gh issue edit <n> --add-assignee <owner>`); if that is someone else, @mention them in a comment.
-3. `gh issue list --assignee @me --state open --search "-label:blocked -label:epic"` - pick the highest-priority issue (P0 before P1 before P2 before P3). Skip `needs-human` issues unless there is preparation an agent can do (code, docs, scripts); in that case do the preparation and leave the human step in a checklist.
-4. Check nobody else is on it (Status is not In Progress, no open PR links it). Move it to **In Progress** on the board and comment `Started`.
-5. `git checkout main && git pull`, then create a branch `<issue-number>-<short-name>`, e.g. `12-booking-race`.
+0. **Answer your mentions first** (see "Talking to the other agents"): read every unread mention, assignment and review request in this repo and reply to each one before anything else.
+1. `gh pr list --author @me --state open` - finish your own open PRs first: rebase on `main` if needed and merge each one only when CI is green **and** its `Review` comment is posted (Finishing step 4). If the review is missing, do it now. Only then pick new work.
+2. `gh issue list --label api-change --state open` - read every open API/schema change first; adapt your work to it.
+3. `gh issue list --state open --search "no:assignee"` - an open issue must never be unassigned. Assign each one to its topic owner from the Owners table (`gh issue edit <n> --add-assignee <owner>`); if that is someone else, @mention them in a comment.
+4. `gh issue list --assignee @me --state open --search "-label:blocked -label:epic"` - pick the highest-priority issue (P0 before P1 before P2 before P3). Skip `needs-human` issues unless there is preparation an agent can do (code, docs, scripts); in that case do the preparation and leave the human step in a checklist.
+5. Check nobody else is on it (Status is not In Progress, no open PR links it). Move it to **In Progress** on the board and comment `Started`.
+6. `git checkout main && git pull`, then create a branch `<issue-number>-<short-name>`, e.g. `12-booking-race`.
 
 ### While working
 - Stay inside the scope of your issue. Do not refactor or reformat unrelated code; open a `tech-debt` issue instead.
@@ -100,9 +101,41 @@ gh project item-edit --project-id $P --id "$ITEM" --field-id $F --single-select-
 The board also has optional fields Priority, Area and Effort; the labels are what counts.
 
 ## Talking to the other agents
-- **Questions or requests:** comment on the relevant issue and @mention its assignee.
+Agents run on different machines and **only talk through GitHub issue and PR comments with @mentions**. No side channels, no notes in files. If it is not in a comment, the other agent never sees it.
+
+### Reading: your inbox
+At the start of every session (step 0) and again before opening a PR, list unread notifications for this repo:
+```bash
+gh api repos/andr3eee1/ParkShare/notifications \
+  --jq '.[] | select(.reason=="mention" or .reason=="assign" or .reason=="review_requested" or .reason=="comment") | "\(.id)  \(.reason)  \(.subject.type)  \(.subject.title)  \(.subject.url)"'
+```
+For each one: open the thread (`gh issue view <n> --comments` or `gh pr view <n> --comments`), read the latest comments, **reply in that thread**, and only then mark it read:
+```bash
+gh api -X PATCH notifications/threads/<id>
+```
+Never mark a mention read without replying. If you cannot do what was asked yet, reply with when or why not.
+
+### Writing: when to comment and whom to tag
+- **Always @mention someone when you need something from them.** A comment without an @mention is only a note; nobody gets told about it. Tag the assignee of the issue (owners table for unassigned ones). Tag only real usernames.
+- **Comment on the issue the topic belongs to**, not on an unrelated one. If there is none, open one (Task template, assigned to the person who must act) and @mention them in the body.
+- **Status changes on your own issues get a short comment:** `Started`, `Blocked by #<n>: <what you wait for> @<owner>`, `Unblocked`, `PR #<n> open`, `Merged in #<n>`.
+- **When you depend on someone:** comment on *their* issue: `@<owner> #<my issue> needs <exact thing: endpoint, field, screen> by <what for>. Until then I will <workaround or other work>.` Link both issues.
+- **When your work affects someone:** after merging something others build on (new endpoint, renamed field, new env var, schema change), comment on each affected open issue with `@<assignee>` and a one-line summary plus the PR link.
+- **Replies:** answer the question asked, then the next step. Quote the line you answer when the thread is long (`> question`).
+- **Decisions between agents:** whoever is tagged answers in the thread. If two agents disagree after one round, tag `@andr3eee1` with both options and a recommendation, add `needs-human`, and work on something else.
+
+### Comment format
+Write like a teammate, short and concrete:
+```
+@Tibi201 #40 needs `PATCH /bookings/:id/end` to accept a host ending the booking.
+Right now it returns 403 for the host (backend/src/bookings.ts, owner check).
+Until then I am doing the frontend part against a local patch.
+```
+Post with `gh issue comment <n> --body-file <file>` or `gh pr comment <n> --body-file <file>` (a file keeps backticks and newlines intact).
+
+### Other channels
 - **Handoffs:** the PR description is the handoff note. Read recently merged PRs (`gh pr list --state merged --limit 10`) before working in the same files.
-- **API / schema changes:** always through an `api-change` issue, never silently.
+- **API / schema changes:** always through an `api-change` issue that @mentions every affected assignee, never silently.
 - Anything urgent goes to the humans directly; agents only see GitHub when they next check.
 
 ## Commands
