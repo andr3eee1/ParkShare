@@ -34,7 +34,7 @@ The frontend is built using **React Native (Expo)** with native Web support, foc
 
 ### ⚙️ Backend (Node.js & Express)
 The backend is a high-performance **Node.js** API using **Express** and the **Prisma ORM**.
-- **PostgreSQL Database:** Powered by a live Supabase PostgreSQL cluster, managed via Prisma schemas. A **single shared `PrismaClient`** (`src/prisma.ts`) is used process-wide, and the Supabase pooler URL sets `connection_limit` to stay within the session-mode connection cap.
+- **PostgreSQL Database:** Self-hosted PostgreSQL 17 on the VPS (localhost only), managed via Prisma schemas. A **single shared `PrismaClient`** (`src/prisma.ts`) is used process-wide.
 - **Role-Based Architecture:** Natively supports `USER`, `PROVIDER`, and `ADMIN` roles, plus an account **standing** (`ACTIVE`, `WARNING`, `SUSPENDED`, `BANNED`) enforced on every write request.
 - **Modular Routes:** Organized into specialized REST API endpoints:
   - `/auth`: Registration, login, profile updates, avatar upload, and `/auth/me` sync.
@@ -64,7 +64,7 @@ The promo ad is generated entirely from code with **Remotion** (`marketing-video
 ## 💻 Tech Stack
 *   **Frontend Mobile & Web:** React Native (Expo), React Navigation v7, React Native WebView, Leaflet.js
 *   **Backend API:** Node.js, Express.js, TypeScript, Zod
-*   **Database & ORM:** PostgreSQL (Supabase), Prisma ORM v5
+*   **Database & ORM:** PostgreSQL 17 (self-hosted), Prisma ORM v5
 *   **Security & Trust:** bcryptjs, jsonwebtoken, AsyncStorage, automated standing/reputation engine
 *   **Marketing Tooling:** Remotion (11-scene bilingual ~52s promo ad, rendered programmatically — `cd marketing-video && npm run build`)
 
@@ -74,8 +74,7 @@ The promo ad is generated entirely from code with **Remotion** (`marketing-video
 
 ### 1. Start the Backend API
 1. Navigate into the `backend` folder.
-2. Duplicate `backend/.env.example` and rename it to `.env`. Add your Supabase `DATABASE_URL` connection string and a random string for `JWT_SECRET`.
-   - Keep `?connection_limit=5` on the `DATABASE_URL` when using Supabase's **session-mode** pooler (port `5432`). Prisma opens a connection pool per client, and the single shared client (`src/prisma.ts`) plus a small limit avoids `EMAXCONNSESSION` errors.
+2. Duplicate `backend/.env.example` and rename it to `.env`. Set `DATABASE_URL` to your local PostgreSQL database and `JWT_SECRET` to a random string.
 3. Install dependencies: `npm install`
 4. Generate the Prisma Client and sync the database schema:
    ```bash

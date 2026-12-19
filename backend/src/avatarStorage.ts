@@ -10,10 +10,8 @@ import sharp from 'sharp';
  * `<uuid>.webp`. The client's file name, extension and metadata (EXIF, GPS) are
  * never kept, so an uploaded HTML/SVG/script can never be served back.
  *
- * Storage backend:
- *  - Supabase Storage when SUPABASE_URL + SUPABASE_SECRET_KEY are set
- *    (public bucket, served from *.supabase.co, i.e. not our API origin, and survives redeploys).
- *  - Otherwise local disk under `uploads/avatars/` (development fallback).
+ * Stored on local disk under `uploads/avatars/` and served by the backend at
+ * `/uploads/avatars/<uuid>.webp` (on the VPS the folder is in the daily backup).
  */
 
 export const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
@@ -28,22 +26,6 @@ const LOCAL_URL_PREFIX = '/uploads/avatars/';
 const AVATAR_KEY_RE = /^avatars\/[0-9a-f-]{36}\.webp$/;
 
 export class InvalidImageError extends Error {}
-
-const supabaseConfig = () => {
-  // Accept the base project URL, also if pasted with the REST suffix (".../rest/v1").
-  const url = process.env.SUPABASE_URL?.trim().replace(/\/+$/, '').replace(/\/rest\/v1$/, '');
-  // New-style secret key (sb_secret_...). The legacy service_role JWT still works as a fallback.
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const bucket = process.env.SUPABASE_AVATAR_BUCKET || 'avatars';
-  return url && key ? { url, key, bucket } : null;
-};
-
-/**
- * Auth headers for the Storage API. New secret keys (sb_secret_...) are not JWTs and
- * go in the `apikey` header only; the legacy service_role JWT also needs `Authorization`.
- */
-const supabaseAuthHeaders = (key: string): Record<string, string> =>
-  key.startsWith('sb_') ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
 
 /**
  * Checks the real file type from its magic bytes (via sharp's decoder) and
@@ -74,25 +56,6 @@ export async function processAvatar(input: Buffer): Promise<Buffer> {
 /** Stores an already processed WebP avatar and returns its public URL. */
 export async function storeAvatar(webp: Buffer): Promise<string> {
   const key = `avatars/${randomUUID()}.webp`;
-  const supabase = supabaseConfig();
-
-  if (supabase) {
-    const res = await fetch(`${supabase.url}/storage/v1/object/${supabase.bucket}/${key}`, {
-      method: 'POST',
-      headers: {
-        ...supabaseAuthHeaders(supabase.key),
-        'Content-Type': 'image/webp',
-        'Cache-Control': 'max-age=31536000',
-        'x-upsert': 'false',
-      },
-      body: new Uint8Array(webp),
-    });
-    if (!res.ok) {
-      throw new Error(`Supabase Storage upload failed: ${res.status} ${await res.text().catch(() => '')}`);
-    }
-    return `${supabase.url}/storage/v1/object/public/${supabase.bucket}/${key}`;
-  }
-
   await fs.mkdir(LOCAL_DIR, { recursive: true });
   await fs.writeFile(path.join('uploads', key), webp, { flag: 'wx' });
   return `/uploads/${key}`;
@@ -106,21 +69,6 @@ export async function storeAvatar(webp: Buffer): Promise<string> {
 export async function deleteAvatar(avatarUrl: string | null | undefined, ownerId: string): Promise<void> {
   if (!avatarUrl) return;
   try {
-    const supabase = supabaseConfig();
-    if (supabase) {
-      const publicPrefix = `${supabase.url}/storage/v1/object/public/${supabase.bucket}/`;
-      if (avatarUrl.startsWith(publicPrefix)) {
-        const key = avatarUrl.slice(publicPrefix.length);
-        if (!AVATAR_KEY_RE.test(key)) return;
-        const res = await fetch(`${supabase.url}/storage/v1/object/${supabase.bucket}/${key}`, {
-          method: 'DELETE',
-          headers: supabaseAuthHeaders(supabase.key),
-        });
-        if (!res.ok && res.status !== 404) console.error('[Avatar delete] Supabase returned', res.status);
-        return;
-      }
-    }
-
     if (avatarUrl.startsWith(LOCAL_URL_PREFIX)) {
       const key = avatarUrl.slice('/uploads/'.length);
       if (!AVATAR_KEY_RE.test(key)) return;

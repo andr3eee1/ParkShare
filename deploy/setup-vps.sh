@@ -13,8 +13,6 @@
 #
 # Optional env:
 #   SUPPORT_FORWARD_TO  also send a copy of support@ mail to this address
-#   SUPABASE_DB_URL     copy the current data from Supabase into the local DB
-#                       (use the session pooler URL, port 5432)
 #   BRANCH              git branch to deploy (default: main)
 #
 # Safe to run again: it skips what already exists and keeps generated secrets.
@@ -25,7 +23,6 @@ DOMAIN="${DOMAIN:-park-share.ro}"
 MAIL_HOST="${MAIL_HOST:-mail.$DOMAIN}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-}"
 SUPPORT_FORWARD_TO="${SUPPORT_FORWARD_TO:-}"
-SUPABASE_DB_URL="${SUPABASE_DB_URL:-}"
 BRANCH="${BRANCH:-main}"
 REPO_APP="${REPO_APP:-https://github.com/andr3eee1/ParkShare.git}"
 REPO_LANDING="${REPO_LANDING:-https://github.com/andr3eee1/ParkShare-landing.git}"
@@ -443,23 +440,11 @@ EOF
 chown "$APP_USER:$APP_USER" "$ENV_FILE" && chmod 600 "$ENV_FILE"
 
 #8. Data
-log "Database schema / data"
+log "Database schema"
 as_app "cd $BASE/app/backend && npm ci --no-audit --no-fund && npx prisma generate"
 HAS_TABLES=$(pg "-d $DB_NAME -tAc \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\"")
 if [[ "$HAS_TABLES" == "0" ]]; then
-  if [[ -n "$SUPABASE_DB_URL" ]]; then
-    log "Copying data from Supabase"
-    # Prisma-only options (connection_limit, pgbouncer, ...) break libpq: drop the query string
-    SRC_URL="${SUPABASE_DB_URL%%\?*}"
-    # The local DB already has a public schema: drop that one statement.
-    # One transaction, so a failure leaves the DB empty and a re-run tries again.
-    /usr/lib/postgresql/17/bin/pg_dump "$SRC_URL" -n public --no-owner --no-privileges \
-      | sed '/^CREATE SCHEMA public;$/d' \
-      | PGPASSWORD="$DB_PASS" /usr/lib/postgresql/17/bin/psql -h 127.0.0.1 -p "$PG_PORT" -U "$DB_USER" -d "$DB_NAME" \
-          -v ON_ERROR_STOP=1 -q --single-transaction
-  else
-    as_app "cd $BASE/app/backend && set -a && . ./.env && set +a && npx prisma db push --skip-generate"
-  fi
+  as_app "cd $BASE/app/backend && set -a && . ./.env && set +a && npx prisma db push --skip-generate"
 else
   log "Database already has tables, leaving it as is"
 fi
