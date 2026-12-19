@@ -70,8 +70,16 @@ grep -q '^ROUNDCUBE_DES_KEY=' "$SECRETS" || echo "ROUNDCUBE_DES_KEY='$(rand 24)'
 
 #1. Packages
 log "Packages: PHP-FPM + Roundcube (SQLite)"
-apt-cache policy roundcube-core | grep -q 'Candidate: [0-9]' \
-  || die "roundcube-core not found in apt. On Ubuntu enable universe: add-apt-repository -y universe"
+has_roundcube(){ apt-cache policy roundcube-core 2>/dev/null | grep -q 'Candidate: [0-9]'; }
+apt-get update -q
+# On Ubuntu, Roundcube lives in "universe", which some VPS images leave off
+if ! has_roundcube && [[ "$ID" == ubuntu ]]; then
+  log "Enabling the Ubuntu universe repository"
+  command -v add-apt-repository >/dev/null || apt-get install -yq software-properties-common
+  add-apt-repository -y universe
+  apt-get update -q
+fi
+has_roundcube || die "roundcube-core not found in apt ($PRETTY_NAME). Check: apt-cache policy roundcube-core"
 # PHP-FPM first, so Roundcube's PHP dependency is met by it and not by
 # mod_php (which would switch the whole Apache to the prefork MPM)
 apt-get install -yq php-fpm php-intl php-mbstring php-gd sqlite3
