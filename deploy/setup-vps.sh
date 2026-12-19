@@ -445,8 +445,12 @@ if [[ "$HAS_TABLES" == "0" ]]; then
     log "Copying data from Supabase"
     # Prisma-only options (connection_limit, pgbouncer, ...) break libpq: drop the query string
     SRC_URL="${SUPABASE_DB_URL%%\?*}"
+    # The local DB already has a public schema: drop that one statement.
+    # One transaction, so a failure leaves the DB empty and a re-run tries again.
     /usr/lib/postgresql/17/bin/pg_dump "$SRC_URL" -n public --no-owner --no-privileges \
-      | PGPASSWORD="$DB_PASS" /usr/lib/postgresql/17/bin/psql -h 127.0.0.1 -p "$PG_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q
+      | sed '/^CREATE SCHEMA public;$/d' \
+      | PGPASSWORD="$DB_PASS" /usr/lib/postgresql/17/bin/psql -h 127.0.0.1 -p "$PG_PORT" -U "$DB_USER" -d "$DB_NAME" \
+          -v ON_ERROR_STOP=1 -q --single-transaction
   else
     as_app "cd $BASE/app/backend && set -a && . ./.env && set +a && npx prisma db push --skip-generate"
   fi
