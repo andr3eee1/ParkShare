@@ -5,7 +5,7 @@ Peer-to-peer parking network: drivers book private and "municipal" spots, hosts 
 These rules apply to **every AI agent** working on this repo, on any machine. Agents only meet through GitHub, so the issues, the project board and the PRs are the only shared memory. Follow the steps below exactly.
 
 ## Repository structure
-- `backend/` - Node 20, Express, TypeScript, Prisma (PostgreSQL on Supabase), Zod, Resend for email. Entry `src/index.ts`, one file per route group in `src/` (`bookings.ts`, `wallet.ts`, ...), self-tests in `src/*.selftest.ts`, schema in `prisma/schema.prisma`.
+- `backend/` - Node 20, Express, TypeScript, Prisma (self-hosted PostgreSQL 17 on the VPS), Zod, Resend for email. Entry `src/index.ts`, one file per route group in `src/` (`bookings.ts`, `wallet.ts`, ...), self-tests in `src/*.selftest.ts`, schema in `prisma/schema.prisma`.
 - `frontend/` - Expo / React Native app (iOS, Android and web). **Read `frontend/AGENTS.md` before touching it** (Expo APIs change every SDK; check the docs, not your memory).
 - `marketing-video/` - Remotion promo video. `docs/` - brand assets, presentations, plans.
 - `.github/` - CI, issue and PR templates.

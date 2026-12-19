@@ -5,11 +5,6 @@ import { processAvatar, storeAvatar, deleteAvatar, InvalidImageError } from './a
 
 /** Checks avatar validation, re-encoding and local storage. No database, no network. */
 async function run() {
-  // Force the local-disk backend for this test.
-  delete process.env.SUPABASE_URL;
-  delete process.env.SUPABASE_SECRET_KEY;
-  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
-
   const assert = (cond: boolean, msg: string) => {
     if (!cond) throw new Error(msg);
     console.log(`  ✓ ${msg}`);

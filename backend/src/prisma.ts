@@ -5,9 +5,8 @@ import { PrismaClient } from '@prisma/client';
  *
  * IMPORTANT: creating a `new PrismaClient()` per module opens a *separate*
  * connection pool for each one (default pool size is ~2x the CPU count). This
- * app used to create 10 of them, which exhausts Supabase's pooler — session
- * mode caps total clients at `pool_size` (often 15) — producing
- * `EMAXCONNSESSION: max clients reached in session mode` errors.
+ * app used to create 10 of them, which quickly runs into PostgreSQL's
+ * `max_connections` limit.
  *
  * Always import `prisma` from this module instead of instantiating a new one.
  */
