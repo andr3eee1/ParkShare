@@ -42,6 +42,30 @@ export interface SendEmailOptions {
   replyTo?: string;
 }
 
+/** Plain-text version of an email's HTML, for the text/plain part of SMTP mail. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+      const text = label.replace(/<[^>]*>/g, '').trim();
+      return !text || text === href || href.startsWith('mailto:') ? text || href : `${text} (${href})`;
+    })
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|h[1-6]|li|table)>|<table[^>]*>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Generic email sender using Resend.
  * Uses public hosted HTTPS assets on park-share.ro/api/assets/ for maximum
@@ -68,7 +92,8 @@ export async function sendEmail(options: SendEmailOptions) {
         to: options.to,
         subject: options.subject,
         html: options.html,
-        text: options.text,
+        // Resend adds a plain-text part on its own; over SMTP we must, or spam filters flag HTML-only mail
+        text: options.text || htmlToText(options.html),
         attachments: options.attachments,
         ...(options.replyTo && { replyTo: options.replyTo }),
       });
