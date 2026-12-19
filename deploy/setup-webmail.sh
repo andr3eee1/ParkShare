@@ -70,7 +70,8 @@ grep -q '^ROUNDCUBE_DES_KEY=' "$SECRETS" || echo "ROUNDCUBE_DES_KEY='$(rand 24)'
 
 #1. Packages
 log "Packages: PHP-FPM + Roundcube (SQLite)"
-has_roundcube(){ apt-cache policy roundcube-core 2>/dev/null | grep -q 'Candidate: [0-9]'; }
+# Capture first: "| grep -q" would close the pipe early and, with pipefail, fail on a match
+has_roundcube(){ local p; p=$(apt-cache policy roundcube-core 2>/dev/null); [[ "$p" == *"Candidate: "[0-9]* ]]; }
 apt-get update -q
 # On Ubuntu, Roundcube lives in "universe", which some VPS images leave off
 if ! has_roundcube && [[ "$ID" == ubuntu ]]; then
@@ -100,7 +101,7 @@ PHP_VER=$(find /etc/php -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V
 if compgen -G '/etc/apache2/mods-enabled/php*.load' >/dev/null; then
   warn "mod_php is enabled in Apache (not needed, webmail uses PHP-FPM). Consider: a2dismod php$PHP_VER && a2dismod mpm_prefork && a2enmod mpm_event"
 fi
-RC_DB=$(find /var/lib/dbconfig-common/sqlite3/roundcube -maxdepth 1 -type f -name 'roundcube*' 2>/dev/null | head -n1)
+RC_DB=$(find /var/lib/dbconfig-common/sqlite3/roundcube -maxdepth 1 -type f -name 'roundcube*' 2>/dev/null | head -n1 || true)
 [[ -n "$RC_DB" ]] || die "Roundcube SQLite DB not created. Check: dpkg-reconfigure roundcube-core"
 # Debian >= 1.6 serves only public_html; older packages serve the whole tree
 RC_ROOT=/var/lib/roundcube/public_html
