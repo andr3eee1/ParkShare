@@ -233,7 +233,12 @@ cat >/etc/apache2/sites-available/parkshare.conf <<EOF
   ErrorLog \${APACHE_LOG_DIR}/parkshare-error.log
   CustomLog \${APACHE_LOG_DIR}/parkshare-access.log combined
 </VirtualHost>
-
+EOF
+# mail.$DOMAIN on 443: a redirect to the main site, unless setup-webmail.sh
+# has put Roundcube there (then leave its file alone)
+MAIL_SITE=/etc/apache2/sites-available/parkshare-mail.conf
+if ! grep -qs 'setup-webmail.sh' "$MAIL_SITE"; then
+  cat >"$MAIL_SITE" <<EOF
 <VirtualHost *:443>
   ServerName $MAIL_HOST
   DocumentRoot $ACME_ROOT
@@ -243,7 +248,8 @@ cat >/etc/apache2/sites-available/parkshare.conf <<EOF
   Redirect 301 / https://$DOMAIN/
 </VirtualHost>
 EOF
-a2ensite -q parkshare
+fi
+a2ensite -q parkshare parkshare-mail
 apache2ctl configtest && systemctl reload apache2
 
 #6. Mail server
@@ -556,6 +562,7 @@ cat <<EOF
    support@$DOMAIN   $MAIL_PASS_SUPPORT
    noreply@$DOMAIN   $MAIL_PASS_NOREPLY
  All secrets: $SECRETS
+ Webmail (Roundcube on https://$MAIL_HOST):  bash setup-webmail.sh
 
  Test deliverability: send a mail to the address shown on
  https://www.mail-tester.com from support@$DOMAIN.
