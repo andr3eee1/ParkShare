@@ -78,6 +78,12 @@ if systemctl is-active --quiet nginx; then
   ask "nginx is running (old project?). Stop and disable it so Apache can use 80/443?" \
     && { systemctl disable --now nginx; } || die "Ports 80/443 are needed. Stop nginx first."
 fi
+for svc in caddy traefik lighttpd httpd; do
+  if systemctl is-active --quiet "$svc"; then
+    ask "$svc is running (old project?). Stop and disable it so Apache can use 80/443?" \
+      && { systemctl disable --now "$svc"; } || die "Ports 80/443 are needed. Stop $svc first."
+  fi
+done
 if command -v docker >/dev/null && [[ -n "$(docker ps -q)" ]]; then
   if ask "Stop all running Docker containers and turn off their auto-restart? (data is kept)"; then
     docker ps -q | xargs docker update --restart=no >/dev/null
@@ -104,11 +110,11 @@ dpkg-reconfigure -f noninteractive unattended-upgrades
 PUBLIC_IP=$(curl -4fsS https://api.ipify.org || true)
 log "Public IPv4: ${PUBLIC_IP:-unknown}"
 for h in "$DOMAIN" "$MAIL_HOST"; do
-  r=$(dig +short A "$h" | tail -n1)
+  r=$(dig @1.1.1.1 +short A "$h" | tail -n1)
   [[ "$r" == "$PUBLIC_IP" ]] || warn "$h resolves to '${r:-nothing}', not $PUBLIC_IP. Fix DNS before the certificate step."
 done
 WWW=""
-[[ "$(dig +short A "www.$DOMAIN" | tail -n1)" == "$PUBLIC_IP" ]] && WWW="www.$DOMAIN"
+[[ "$(dig @1.1.1.1 +short A "www.$DOMAIN" | tail -n1)" == "$PUBLIC_IP" ]] && WWW="www.$DOMAIN"
 
 hostnamectl set-hostname "$MAIL_HOST"
 grep -q "$MAIL_HOST" /etc/hosts || echo "127.0.1.1 $MAIL_HOST ${MAIL_HOST%%.*}" >>/etc/hosts
@@ -138,17 +144,23 @@ systemctl enable --now postgresql
 PGCONF=/etc/postgresql/17/main/postgresql.conf
 sed -i "s/^#\?listen_addresses.*/listen_addresses = 'localhost'/" "$PGCONF"
 systemctl restart postgresql
-su - postgres -c "psql -tAc \"SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'\"" | grep -q 1 \
-  || su - postgres -c "psql -c \"CREATE ROLE $DB_USER LOGIN PASSWORD '$DB_PASS'\""
-su - postgres -c "psql -c \"ALTER ROLE $DB_USER PASSWORD '$DB_PASS'\"" >/dev/null
-su - postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname='$DB_NAME'\"" | grep -q 1 \
-  || su - postgres -c "createdb -O $DB_USER $DB_NAME"
-DATABASE_URL="postgresql://$DB_USER:$DB_PASS@127.0.0.1:5432/$DB_NAME?schema=public"
+# Another (older) cluster may already own 5432: always talk to the 17 one
+PG_PORT=$(pg_lsclusters -h | awk '$1=="17" && $2=="main"{print $3}')
+[[ -n "$PG_PORT" ]] || die "PostgreSQL 17 cluster 17/main not found (pg_lsclusters)."
+[[ "$PG_PORT" == 5432 ]] || warn "PostgreSQL 17 runs on port $PG_PORT (another cluster has 5432). Using $PG_PORT."
+pg(){ su - postgres -c "psql -p $PG_PORT $*"; }
+pg "-tAc \"SELECT 1 FROM pg_roles WHERE rolname='$DB_USER'\"" | grep -q 1 \
+  || pg "-c \"CREATE ROLE $DB_USER LOGIN PASSWORD '$DB_PASS'\""
+pg "-c \"ALTER ROLE $DB_USER PASSWORD '$DB_PASS'\"" >/dev/null
+pg "-tAc \"SELECT 1 FROM pg_database WHERE datname='$DB_NAME'\"" | grep -q 1 \
+  || su - postgres -c "createdb -p $PG_PORT -O $DB_USER $DB_NAME"
+DATABASE_URL="postgresql://$DB_USER:$DB_PASS@127.0.0.1:$PG_PORT/$DB_NAME?schema=public"
 
 #5. Apache + certificates
 log "Apache"
 a2enmod -q proxy proxy_http headers rewrite ssl expires deflate >/dev/null
 mkdir -p "$WEB_ROOT/platform" "$ACME_ROOT"
+chmod 755 "$WEB_ROOT" "$WEB_ROOT/platform" "$ACME_ROOT"
 for f in /etc/apache2/sites-enabled/*.conf; do
   [[ -e "$f" ]] || continue
   s=$(basename "$f")
@@ -427,12 +439,14 @@ chown "$APP_USER:$APP_USER" "$ENV_FILE" && chmod 600 "$ENV_FILE"
 #8. Data
 log "Database schema / data"
 as_app "cd $BASE/app/backend && npm ci --no-audit --no-fund && npx prisma generate"
-HAS_TABLES=$(su - postgres -c "psql -d $DB_NAME -tAc \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\"")
+HAS_TABLES=$(pg "-d $DB_NAME -tAc \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\"")
 if [[ "$HAS_TABLES" == "0" ]]; then
   if [[ -n "$SUPABASE_DB_URL" ]]; then
     log "Copying data from Supabase"
-    /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" -n public --no-owner --no-privileges \
-      | PGPASSWORD="$DB_PASS" psql -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q
+    # Prisma-only options (connection_limit, pgbouncer, ...) break libpq: drop the query string
+    SRC_URL="${SUPABASE_DB_URL%%\?*}"
+    /usr/lib/postgresql/17/bin/pg_dump "$SRC_URL" -n public --no-owner --no-privileges \
+      | PGPASSWORD="$DB_PASS" /usr/lib/postgresql/17/bin/psql -h 127.0.0.1 -p "$PG_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1 -q
   else
     as_app "cd $BASE/app/backend && set -a && . ./.env && set +a && npx prisma db push --skip-generate"
   fi
@@ -496,7 +510,7 @@ cat >/etc/cron.daily/parkshare-backup <<EOF
 #!/bin/sh
 set -e
 D=/var/backups/parkshare; T=\$(date +%F)
-su - postgres -c "pg_dump -Fc $DB_NAME" >"\$D/db-\$T.dump"
+su - postgres -c "pg_dump -p $PG_PORT -Fc $DB_NAME" >"\$D/db-\$T.dump"
 tar -czf "\$D/files-\$T.tar.gz" -C / opt/parkshare/app/backend/uploads var/mail/vhosts etc/opendkim etc/parkshare 2>/dev/null || true
 find "\$D" -type f -mtime +14 -delete
 EOF
