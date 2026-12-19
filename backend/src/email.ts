@@ -1,4 +1,5 @@
 import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
 import { prisma } from './prisma';
@@ -7,6 +8,22 @@ import { getSupportChannels } from './supportConfig';
 const apiKey = process.env.RESEND_API_KEY;
 
 export const resend = apiKey ? new Resend(apiKey) : null;
+
+// Own mail server: when SMTP_HOST is set, mail goes through it instead of Resend.
+// On the VPS this is the local Postfix (127.0.0.1:25), which signs with DKIM.
+const smtpHost = process.env.SMTP_HOST?.trim();
+const smtp = smtpHost
+  ? nodemailer.createTransport({
+      host: smtpHost,
+      port: Number(process.env.SMTP_PORT || 25),
+      secure: process.env.SMTP_SECURE === 'true',
+      ...(process.env.SMTP_USER && {
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' },
+      }),
+      // Plain localhost relay has no certificate for 127.0.0.1.
+      tls: { rejectUnauthorized: !['127.0.0.1', 'localhost'].includes(smtpHost) },
+    })
+  : null;
 export const DEFAULT_FROM_EMAIL = process.env.FROM_EMAIL || 'ParkShare <noreply@park-share.ro>';
 export const API_BASE_URL = process.env.API_BASE_URL || 'https://park-share.ro/api';
 export const APP_URL = process.env.APP_URL || 'https://park-share.ro/platform';
@@ -23,6 +40,30 @@ export interface SendEmailOptions {
   userId?: string;
   /** Address that replies go to (e.g. the user who filled in the support form). */
   replyTo?: string;
+}
+
+/** Plain-text version of an email's HTML, for the text/plain part of SMTP mail. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<a\s[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+      const text = label.replace(/<[^>]*>/g, '').trim();
+      return !text || text === href || href.startsWith('mailto:') ? text || href : `${text} (${href})`;
+    })
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|tr|h[1-6]|li|table)>|<table[^>]*>/gi, '\n')
+    .replace(/<\/t[dh]>/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
@@ -44,7 +85,43 @@ export async function sendEmail(options: SendEmailOptions) {
   let sendError: string | null = null;
   let result: any = null;
 
-  if (!apiKey || apiKey === 're_your_api_key_here') {
+  if (smtp) {
+    try {
+      const info = await smtp.sendMail({
+        from,
+        to: options.to,
+        subject: options.subject,
+        html: options.html,
+        // Resend adds a plain-text part on its own; over SMTP we must, or spam filters flag HTML-only mail
+        text: options.text || htmlToText(options.html),
+        attachments: options.attachments,
+        ...(options.replyTo && { replyTo: options.replyTo }),
+      });
+      console.log(`\x1b[32m[SMTP Success]\x1b[0m Email sent to ${toStr}. ID: ${info.messageId}`);
+      result = { id: info.messageId };
+    } catch (error: any) {
+      console.error('[SMTP Exception]', error);
+      status = 'FAILED';
+      sendError = error?.message || String(error);
+      try {
+        await prisma.emailLog.create({
+          data: {
+            to: toStr,
+            subject: options.subject,
+            bodyPreview,
+            htmlContent: options.html,
+            status,
+            error: sendError,
+            sender: options.sender || from,
+            userId: options.userId || null,
+          },
+        });
+      } catch (logErr) {
+        console.error('Failed to log failed email:', logErr);
+      }
+      throw error;
+    }
+  } else if (!apiKey || apiKey === 're_your_api_key_here') {
     console.log(`\x1b[33m[Resend: Dev/Mock]\x1b[0m API key not configured. Mocking email send:`);
     console.log(`  To: ${toStr}`);
     console.log(`  From: ${from}`);
@@ -222,7 +299,7 @@ function renderEmailLayout(params: {
                       <a href="mailto:${getSupportChannels().email}" style="color: #009967; text-decoration: none; font-weight: 600;">${getSupportChannels().email}</a>
                     </p>
                     <p style="margin: 0; font-size: 11px; color: #94A3B8;">
-                      Sent from custom domain park-share.ro via Resend
+                      Sent from park-share.ro
                     </p>
                   </td>
                 </tr>
