@@ -530,7 +530,8 @@ else
   warn "Outbound port 25 is BLOCKED by your VPS provider. Ask them to unblock it, or mail will not leave the server."
 fi
 
-DKIM_TXT=$(tr -d '\n' <"$DKIM_DIR/mail.txt" | sed -E 's/.*\( *//; s/ *\).*//; s/" *"//g; s/"//g; s/[[:space:]]+/ /g')
+# Join the quoted chunks of mail.txt exactly (no whitespace may end up inside the key)
+DKIM_TXT=$(grep -o '"[^"]*"' "$DKIM_DIR/mail.txt" | tr -d '"\n')
 cat <<EOF
 
 ================================================================
